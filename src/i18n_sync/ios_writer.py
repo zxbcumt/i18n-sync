@@ -31,6 +31,7 @@ _IOS_MATCH: dict[str, list[str]] = {
     "zh": ["zh-hans", "zh-cn", "zh", "zh-hant", "zh-tw"],
 }
 _IOS_CREATE = {"se": "sv", "sv": "sv", "no": "nb", "nb": "nb", "nn": "nn"}
+_STRINGS_FILENAME = "Translate.strings"
 _TAG_LIKE = re.compile(r"</?([A-Za-z][A-Za-z0-9]*)\b")
 
 
@@ -227,29 +228,19 @@ def _resolve_strings_file(
         if len(matched) > 1:
             names = ", ".join(item.name for item in matched)
             extra = f"同时存在 {names}，只写入 {folder.name}。"
-        localized = _find_child(folder, "Localizable.strings")
-        if localized is not None:
-            return localized, True, "ready", extra
-        others = [child for child in folder.iterdir() if child.is_file() and child.suffix.lower() == ".strings"]
-        if not others:
-            target = folder / "Localizable.strings"
-            return target, False, "create", extra + f"{folder.name} 中没有 .strings，将新建 Localizable.strings"
-        names = ", ".join(child.name for child in others)
-        return (
-            None,
-            False,
-            "blocked",
-            extra + f"{folder.name} 里没有 Localizable.strings（现有: {names}），已跳过，避免写进错误文件",
-        )
+        translated = _find_child(folder, _STRINGS_FILENAME)
+        if translated is not None:
+            return translated, True, "ready", extra
+        target = folder / _STRINGS_FILENAME
+        return target, False, "create", extra + f"{folder.name} 中没有 {_STRINGS_FILENAME}，将新建该文件"
 
-    for code in candidates:
-        flat = flat_files.get(f"{code.lower()}.strings")
-        if flat is not None:
-            return flat, True, "ready", ""
+    flat = flat_files.get(_STRINGS_FILENAME.lower())
+    if flat is not None:
+        return flat, True, "ready", ""
 
     folder_name = _IOS_CREATE.get(language, language)
-    target = ios_dir / f"{folder_name}.lproj" / "Localizable.strings"
-    return target, False, "create", f"没有找到 {language} 的 .strings，将新建 {folder_name}.lproj/Localizable.strings"
+    target = ios_dir / f"{folder_name}.lproj" / _STRINGS_FILENAME
+    return target, False, "create", f"没有找到 {language} 的 {_STRINGS_FILENAME}，将新建 {folder_name}.lproj/{_STRINGS_FILENAME}"
 
 
 def _list_lproj(ios_dir: Path) -> dict[str, Path]:

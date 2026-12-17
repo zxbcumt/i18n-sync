@@ -75,7 +75,7 @@ python3 sync.py \
   --apply
 ```
 
-`--ios-dir` 指到放着 `en.lproj`、`de.lproj` 的那一层。每个语言优先写该目录下的 `Localizable.strings`。如果目录里只有 `InfoPlist.strings` 而没有 `Localizable.strings`，会跳过并说明，不会写进 InfoPlist。瑞典语优先 `sv.lproj`，其次 `se.lproj`；挪威语优先 `nb.lproj`，其次 `no.lproj`。
+`--ios-dir` 指到放着 `en.lproj`、`de.lproj` 的那一层。每个语言只读写该目录下的 `Translate.strings`，不会改 `Localizable.strings` 或 `InfoPlist.strings`。目录里还没有 `Translate.strings` 时，dry-run 会标明将新建，`--apply` 才会创建。瑞典语优先 `sv.lproj`，其次 `se.lproj`；挪威语优先 `nb.lproj`，其次 `no.lproj`。
 
 追加格式：
 

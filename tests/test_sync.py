@@ -49,25 +49,32 @@ class EscapeTests(unittest.TestCase):
         self.assertEqual(escaped, "a &lt; b and c &gt; d")
         self.assertEqual(warnings, [])
 
-    def test_android_normalizes_font_and_anchor_tags(self) -> None:
+    def test_android_wraps_html_in_cdata(self) -> None:
         font, warnings = escape_android_value(
             "Please include <font color=#FF7176>all suit items</font> in the package."
         )
         self.assertEqual(
             font,
-            'Please include <font color="#FF7176">all suit items</font> in the package.',
+            "<![CDATA[Please include <font color=#FF7176>all suit items</font> in the package.]]>",
         )
-        self.assertTrue(any("<font>" in item for item in warnings))
+        self.assertTrue(any("CDATA" in item and "<font>" in item for item in warnings))
         ET.fromstring(f"<string name='k'>{font}</string>")
 
         anchor, _ = escape_android_value("<a href='/orderSwatch'>Order swatches</a> to feel")
-        self.assertEqual(anchor, '<a href="/orderSwatch">Order swatches</a> to feel')
+        self.assertEqual(
+            anchor,
+            "<![CDATA[<a href=\\'/orderSwatch\\'>Order swatches</a> to feel]]>",
+        )
 
         broken_quotes, _ = escape_android_value('<a href=\\"https\\">check</a>')
-        self.assertEqual(broken_quotes, '<a href="https">check</a>')
+        self.assertEqual(broken_quotes, '<![CDATA[<a href=\\"https\\">check</a>]]>')
 
         breaks, _ = escape_android_value("closed.<br><br>Our policy")
-        self.assertEqual(breaks, "closed.<br/><br/>Our policy")
+        self.assertEqual(breaks, "<![CDATA[closed.<br><br>Our policy]]>")
+
+        ampersand, _ = escape_android_value("See <a href='x'>A & B</a>")
+        self.assertIn("A &amp; B", ampersand)
+        self.assertTrue(ampersand.startswith("<![CDATA["))
 
     def test_android_keeps_closed_bold_and_escapes_apostrophe(self) -> None:
         raw = (
@@ -75,17 +82,16 @@ class EscapeTests(unittest.TestCase):
             "<b>12% off</b>."
         )
         escaped, warnings = escape_android_value(raw)
+        self.assertTrue(escaped.startswith("<![CDATA["))
         self.assertIn("<b>12% off</b>", escaped)
         self.assertIn("you\\'ll", escaped)
-        self.assertTrue(warnings)
+        self.assertTrue(any("CDATA" in item for item in warnings))
         ET.fromstring(f"<string name='k'>{escaped}</string>")
 
-    def test_android_escapes_unclosed_tags_instead_of_breaking_xml(self) -> None:
+    def test_android_keeps_unclosed_tags_inside_cdata(self) -> None:
         escaped, warnings = escape_android_value("from <a> and a <b> discount")
-        self.assertNotIn("<a>", escaped)
-        self.assertIn("&lt;a&gt;", escaped)
-        self.assertIn("&lt;b&gt;", escaped)
-        self.assertTrue(any("无法整理" in item for item in warnings))
+        self.assertEqual(escaped, "<![CDATA[from <a> and a <b> discount]]>")
+        self.assertTrue(any("CDATA" in item for item in warnings))
         ET.fromstring(f"<string name='k'>{escaped}</string>")
 
     def test_android_warns_on_ios_placeholder_without_rewriting_it(self) -> None:

@@ -1874,4 +1874,5 @@ find_similar_load_failed_desc,Something went wrong. Please try again.,Es ist ein
 find_similar_section,Similar Items,Ähnliche Artikel,Articles similaires,Artículos similares,Liknande varor,Lignende produkter,Articoli simili,Artigos semelhantes,Lignende varer,Samankaltaiset tuotteet,,Vergelijkbare artikelen,,Podobné produkty,類似商品,Podobne produkty,,,,FindSimilarSection
 find_similar_best_sellers,Best Sellers,Bestseller,Meilleures ventes,Más vendidos,Bästsäljare,Bestselgere,I più venduti,Mais vendidos,Bestsellere,Myydyimmät,,Bestsellers,,Nejprodávanější,ベストセラー,Bestsellery,,,,FindSimilarBestSellers
 select_size,Select size,Größe wählen,Choisir une taille,Seleccione una talla,Välj storlek,Velg størrelse,Selezioni la taglia,Selecionar o tamanho,Vælg størrelse,Valitse koko,,Kies een maat,,Vyberte velikost,サイズを選択,Wybierz rozmiar,,,,SelectSize
-test_key,Test content,Test content,,,,,,,,,,,,,,,,,,TestKey
+test_key_1,"<a href=""auto-update"">Auto-update</a> location to match ZIP/Postal Code?",,,,,,,,,,,,,,,,,,,
+test_key_2,it's name,,,,,,,,,,,,,,,,,,,

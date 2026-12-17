@@ -25,25 +25,9 @@ _ANDROID_CREATE: dict[str, str] = {
     "nb": "values-nb",
     "nn": "values-nn",
 }
-_ALLOWED_TAGS = {
-    "a",
-    "b",
-    "big",
-    "br",
-    "em",
-    "font",
-    "i",
-    "small",
-    "span",
-    "strong",
-    "sub",
-    "sup",
-    "u",
-}
-_VOID_TAGS = {"br"}
 _ENTITY = re.compile(r"&(#x[0-9A-Fa-f]+|#\d+|amp|lt|gt|quot|apos);")
 _IOS_PLACEHOLDER = re.compile(r"%(\d+\$)?@")
-_TAG_LIKE = re.compile(r"</?[A-Za-z][A-Za-z0-9]*\b")
+_TAG_LIKE = re.compile(r"</?([A-Za-z][A-Za-z0-9]*)\b")
 _ANDROID_KEY = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 _STRING_NAME = re.compile(
     r"""<string\b[^>]*?\bname\s*=\s*(['"])(.*?)\1""",
@@ -57,37 +41,26 @@ _CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
 def escape_android_value(value: str) -> tuple[str, list[str]]:
     """Escape one string for ``strings.xml`` and collect risk notes.
 
-    Apostrophes become ``\\'``, quotes become ``\\"``, raw newlines become
-    the two-character sequence ``\\n``, and ``& < >`` are XML-escaped in text.
-    Well-formed HTML tags from the supported set are kept and normalized so
-    the document still parses. Anything that cannot be kept safely is escaped.
+    Plain text escapes ``'``, ``"``, ``&``, ``<``, ``>`` and real newlines.
+    Text that contains HTML tags is wrapped in ``CDATA`` with the original
+    characters left unchanged, so ``Html.fromHtml`` receives the tags.
     """
 
-    normalized = value.replace("\r\n", "\n").replace("\r", "\n")
-    body, preserved, escaped_fragments = _render_markup(normalized)
     warnings: list[str] = []
-    tag_like = _TAG_LIKE.search(normalized) is not None
-
-    if _is_well_formed(body):
-        result = body
-        if preserved:
-            names = ", ".join(f"<{name}>" for name in sorted(set(preserved)))
-            warnings.append(f"含 HTML 标签 {names}，已整理为合法 XML 并保留")
-        if escaped_fragments:
-            shown = ", ".join(escaped_fragments[:6])
-            warnings.append(f"部分片段无法作为标签保留，已转义: {shown}")
-        elif tag_like and not preserved:
-            warnings.append("发现类似 HTML 的标签，未能安全保留，已转义 < > 以避免破坏 XML")
-    else:
-        result = escape_android_text(normalized)
-        if tag_like:
-            warnings.append(
-                "含 HTML 标签但无法整理为合法 XML（常见原因是标签未闭合），已整体转义 < > 以避免破坏 strings.xml"
-            )
+    tag_names = sorted(set(_TAG_LIKE.findall(value)))
+    if tag_names:
+        result = _wrap_cdata(_CONTROL.sub("", value))
+        shown = ", ".join(f"<{name}>" for name in tag_names)
+        warnings.append(f"含 HTML 标签 {shown}，已使用 CDATA，原文不转义")
         if not _is_well_formed(result):
-            result = escape_android_text(_CONTROL.sub("", normalized))
+            result = escape_android_text(value)
+            warnings.append("CDATA 无法组成合法 XML，已改为转义 < >")
+    else:
+        result = escape_android_text(value)
+        if not _is_well_formed(result):
+            result = escape_android_text(_CONTROL.sub("", value))
 
-    if _CONTROL.search(normalized):
+    if _CONTROL.search(value):
         warnings.append("已移除 XML 不允许的控制字符")
     if _IOS_PLACEHOLDER.search(normalized):
         warnings.append("含 iOS 占位符 %@，Android 格式化时可能崩溃；工具不会把 %@ 改成 %s")
@@ -95,8 +68,12 @@ def escape_android_value(value: str) -> tuple[str, list[str]]:
 
 
 def escape_android_text(value: str) -> str:
-    """Escape a text node. Existing ``\\n`` / ``\\'`` / ``\\"`` sequences are kept."""
+    """Escape a plain text node. Existing ``\\n`` / ``\\'`` / ``\\"`` sequences are kept."""
 
+    return _escape_resource_text(value, keep_markup=False)
+
+
+def _escape_resource_text(value: str, *, keep_markup: bool) -> str:
     text = value.replace("\r\n", "\n").replace("\r", "\n")
     output: list[str] = []
     index = 0
@@ -126,9 +103,9 @@ def escape_android_text(value: str) -> str:
                 index += 1
             continue
         if char == "<":
-            output.append("&lt;")
+            output.append(char if keep_markup else "&lt;")
         elif char == ">":
-            output.append("&gt;")
+            output.append(char if keep_markup else "&gt;")
         elif char == "'":
             output.append("\\'")
         elif char == '"':
@@ -141,6 +118,12 @@ def escape_android_text(value: str) -> str:
             output.append(char)
         index += 1
     return "".join(output)
+
+
+def _wrap_cdata(body: str) -> str:
+    # A literal ]]> inside the translation would close the section early.
+    safe = body.replace("]]>", "]]]]><![CDATA[>")
+    return f"<![CDATA[{safe}]]>"
 
 
 def existing_android_keys(text: str) -> set[str]:
@@ -352,173 +335,6 @@ def _parse_values_dir(name: str) -> tuple[str, str | None] | None:
     if not match:
         return None
     return match.group(1), match.group(2)
-
-
-def _render_markup(text: str) -> tuple[str, list[str], list[str]]:
-    pieces: list[str] = []
-    preserved: list[str] = []
-    escaped_fragments: list[str] = []
-    index = 0
-    length = len(text)
-    while index < length:
-        if text[index] == "<":
-            parsed = _parse_tag(text, index)
-            if parsed is not None:
-                end, name, closing, self_closing, attrs = parsed
-                if name in _ALLOWED_TAGS:
-                    pieces.append(_render_tag(name, closing, self_closing, attrs))
-                    preserved.append(name)
-                else:
-                    raw = text[index:end]
-                    escaped_fragments.append(raw)
-                    pieces.append(escape_android_text(raw))
-                index = end
-                continue
-        next_tag = text.find("<", index + 1)
-        if next_tag < 0:
-            pieces.append(escape_android_text(text[index:]))
-            break
-        pieces.append(escape_android_text(text[index:next_tag]))
-        index = next_tag
-    return "".join(pieces), preserved, escaped_fragments
-
-
-def _parse_tag(
-    text: str, start: int
-) -> tuple[int, str, bool, bool, list[tuple[str, str | None]]] | None:
-    limit = min(len(text), start + 500)
-    if start >= limit or text[start] != "<":
-        return None
-    index = start + 1
-    closing = False
-    if index < limit and text[index] == "/":
-        closing = True
-        index += 1
-    while index < limit and text[index].isspace():
-        index += 1
-    name_start = index
-    if index >= limit or not text[index].isalpha():
-        return None
-    index += 1
-    while index < limit and text[index].isalnum():
-        index += 1
-    name = text[name_start:index].lower()
-    attrs: list[tuple[str, str | None]] = []
-    self_closing = False
-    while index < limit:
-        while index < limit and text[index].isspace():
-            index += 1
-        if index >= limit:
-            return None
-        if text[index] == ">":
-            index += 1
-            return index, name, closing, self_closing, attrs
-        if text[index] == "/":
-            if index + 1 < limit and text[index + 1] == ">":
-                self_closing = True
-                return index + 2, name, closing, True, attrs
-            return None
-        if not (text[index].isalpha() or text[index] in "_:"):
-            return None
-        attr_start = index
-        index += 1
-        while index < limit and (text[index].isalnum() or text[index] in "-_:."):
-            index += 1
-        attr_name = text[attr_start:index]
-        while index < limit and text[index].isspace():
-            index += 1
-        if index < limit and text[index] == "=":
-            index += 1
-            while index < limit and text[index].isspace():
-                index += 1
-            if index >= limit:
-                return None
-            value, index = _read_attribute(text, index, limit)
-            if value is None:
-                return None
-            attrs.append((attr_name, value))
-        else:
-            attrs.append((attr_name, None))
-    return None
-
-
-def _read_attribute(text: str, index: int, limit: int) -> tuple[str | None, int]:
-    # Spreadsheet cells sometimes store the quotes as \"value\" rather than "value".
-    if text[index] == "\\" and index + 1 < limit and text[index + 1] in "\"'":
-        quote = text[index + 1]
-        index += 2
-        chars: list[str] = []
-        while index < limit:
-            if text[index] == "\\" and index + 1 < limit and text[index + 1] == quote:
-                return "".join(chars), index + 2
-            chars.append(text[index])
-            index += 1
-        return None, index
-    if text[index] in "\"'":
-        quote = text[index]
-        index += 1
-        chars: list[str] = []
-        while index < limit:
-            if text[index] == "\\" and index + 1 < limit and text[index + 1] in "\"'\\":
-                chars.append(text[index + 1])
-                index += 2
-                continue
-            if text[index] == quote:
-                return "".join(chars), index + 1
-            chars.append(text[index])
-            index += 1
-        return None, index
-    chars = []
-    while index < limit and not text[index].isspace() and text[index] not in ">/":
-        chars.append(text[index])
-        index += 1
-    if not chars:
-        return None, index
-    return "".join(chars), index
-
-
-def _render_tag(
-    name: str,
-    closing: bool,
-    self_closing: bool,
-    attrs: list[tuple[str, str | None]],
-) -> str:
-    if closing:
-        return f"</{name}>"
-    rendered: list[str] = []
-    for attr_name, attr_value in attrs:
-        if attr_value is None:
-            rendered.append(f" {attr_name}")
-            continue
-        rendered.append(f' {attr_name}="{_escape_attribute(attr_value)}"')
-    attribute_text = "".join(rendered)
-    if self_closing or name in _VOID_TAGS:
-        return f"<{name}{attribute_text}/>"
-    return f"<{name}{attribute_text}>"
-
-
-def _escape_attribute(value: str) -> str:
-    output: list[str] = []
-    index = 0
-    while index < len(value):
-        char = value[index]
-        if char == "&":
-            entity = _ENTITY.match(value, index)
-            if entity:
-                output.append(entity.group(0))
-                index = entity.end()
-                continue
-            output.append("&amp;")
-        elif char == '"':
-            output.append("&quot;")
-        elif char == "<":
-            output.append("&lt;")
-        elif char == ">":
-            output.append("&gt;")
-        else:
-            output.append(char)
-        index += 1
-    return "".join(output)
 
 
 def _is_well_formed(body: str) -> bool:

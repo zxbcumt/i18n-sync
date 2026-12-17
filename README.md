@@ -50,7 +50,7 @@ python sync.py `
 
 `--android-res-dir` 指到 `res` 目录（里面是 `values`、`values-de` 这些文件夹）。英文写入已有的 `values/strings.xml`；如果同时还有 `values-en/strings.xml`，报告会提示只写了默认的 `values`。瑞典语优先找 `values-sv`，其次 `values-se`。挪威语优先 `values-nb`，其次 `values-no`。找不到任何目录时，dry-run 会写明将要新建的路径（例如 `values-sv/strings.xml`），`--apply` 才会创建。
 
-新 key 插在 `</resources>` 前面，原有内容原样保留。`&`、`<`、`>`、`'`（写成 `\'`）、`"`（写成 `\"`）和真实换行（写成 `\n`）会按 Android XML 转义。`<b>`、`<font>`、`<a>`、`<br>`、`<span>` 这类标签会先整理成合法 XML 再保留，并在报告里提醒；标签不闭合、无法安全保留时，会把 `<` `>` 转义掉，避免写坏 `strings.xml`。
+新 key 插在 `</resources>` 前面，原有内容原样保留。普通文案会转义 `&`、`<`、`>`、`'`（写成 `\'`）、`"`（写成 `\"`）和真实换行（写成 `\n`）。含 `<b>`、`<font>`、`<a>`、`<br>`、`<span>` 等标签的文案会整段包进 `<![CDATA[...]]>`，标签按原文保留，方便现有代码用 `Html.fromHtml(getString(...))` 显示，并在报告里提醒。
 
 工具**不会**把 iOS 的 `%@` 改成 Android 的 `%s`。报告里会标出这类占位符。
 
@@ -102,7 +102,7 @@ python sync.py `
 
 - `+`：将要追加的 key 和转义后的文案
 - `~`：跳过。包括本地已存在、该语言为空、key 不合法、表格里重复
-- `!`：风险。包括保留下来的 HTML 标签、没法安全保留的标签、Android 文案里的 `%@`
+- `!`：风险。包括包进 CDATA 的 HTML 标签、Android 文案里的 `%@`
 - 多个地区目录对不上（例如同时有 `values-pt-rBR` 和 `values-pt-rPT`，又没有 `values-pt`）时，该语言整段跳过
 
 第二次对同一批行执行 `--apply` 时，这些 key 已经存在，会全部跳过，文件不再变动。

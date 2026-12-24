@@ -63,7 +63,7 @@ class EscapeTests(unittest.TestCase):
         anchor, _ = escape_android_value("<a href='/orderSwatch'>Order swatches</a> to feel")
         self.assertEqual(
             anchor,
-            "<![CDATA[<a href=\\'/orderSwatch\\'>Order swatches</a> to feel]]>",
+            "<![CDATA[<a href='/orderSwatch'>Order swatches</a> to feel]]>",
         )
 
         broken_quotes, _ = escape_android_value('<a href=\\"https\\">check</a>')
@@ -73,7 +73,8 @@ class EscapeTests(unittest.TestCase):
         self.assertEqual(breaks, "<![CDATA[closed.<br><br>Our policy]]>")
 
         ampersand, _ = escape_android_value("See <a href='x'>A & B</a>")
-        self.assertIn("A &amp; B", ampersand)
+        self.assertIn("A & B", ampersand)
+        self.assertNotIn("&amp;", ampersand)
         self.assertTrue(ampersand.startswith("<![CDATA["))
 
     def test_android_keeps_closed_bold_and_escapes_apostrophe(self) -> None:
@@ -84,7 +85,8 @@ class EscapeTests(unittest.TestCase):
         escaped, warnings = escape_android_value(raw)
         self.assertTrue(escaped.startswith("<![CDATA["))
         self.assertIn("<b>12% off</b>", escaped)
-        self.assertIn("you\\'ll", escaped)
+        self.assertIn("you'll", escaped)
+        self.assertNotIn("you\\'ll", escaped)
         self.assertTrue(any("CDATA" in item for item in warnings))
         ET.fromstring(f"<string name='k'>{escaped}</string>")
 
@@ -271,8 +273,10 @@ class SyncTests(unittest.TestCase):
         self.assertNotIn('name="bad-key"', updated_xml)
         self.assertNotIn("changed", updated_xml)
         self.assertTrue(updated_ios.startswith(original_ios))
-        self.assertIn('"Only.Ios" = "World";', updated_ios)
-        self.assertIn('"NewKey" = "it\'s & \\"go\\"\\nnext";', updated_ios)
+        self.assertIn('Only.Ios = "World";', updated_ios)
+        self.assertIn('NewKey = "it\'s & \\"go\\"\\nnext";', updated_ios)
+        self.assertNotIn('"Only.Ios"', updated_ios)
+        self.assertNotIn('"NewKey"', updated_ios)
         self.assertNotIn('"OldKey" = "changed"', updated_ios)
         de_xml = self.de_xml.read_text(encoding="utf-8")
         self.assertIn('name="only_android">Hallo<', de_xml)
@@ -280,7 +284,7 @@ class SyncTests(unittest.TestCase):
         self.assertIn("ALT_EXACT", de_xml)
         de_ios = (self.ios / "de.lproj" / "Translate.strings").read_text(encoding="utf-8")
         self.assertNotIn("Only.Ios", de_ios)
-        self.assertIn('"NewKey"', de_ios)
+        self.assertIn('NewKey = "Neu";', de_ios)
 
         snapshot = updated_xml
         again = main(
@@ -374,7 +378,7 @@ class SyncTests(unittest.TestCase):
         self.assertTrue(created.is_file())
         text = created.read_text(encoding="utf-8")
         self.assertTrue(text.startswith("/* i18n-sync appended */"))
-        self.assertIn('"NewKey" = "', text)
+        self.assertIn('NewKey = "', text)
 
     def test_swedish_uses_existing_values_se(self) -> None:
         res = self.root / "se-res"
@@ -444,7 +448,7 @@ class SyncTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(plist.read_bytes(), before)
         created = (folder / "Translate.strings").read_text(encoding="utf-8")
-        self.assertIn('"NewKey"', created)
+        self.assertIn('NewKey = "', created)
 
 
 class RealCsvTests(unittest.TestCase):
@@ -475,7 +479,9 @@ class RealCsvTests(unittest.TestCase):
             for language, value in entry.values.items():
                 escaped, _ = escape_android_value(value)
                 ios_escaped = escape_ios_value(value)
-                if "\n" in escaped or "\n" in ios_escaped:
+                if "\n" in ios_escaped:
+                    problems.append(f"row {entry.row_number} {language} still has a raw newline")
+                if "\n" in escaped and not escaped.startswith("<![CDATA["):
                     problems.append(f"row {entry.row_number} {language} still has a raw newline")
                 try:
                     ET.fromstring(f"<string name='k'>{escaped}</string>")

@@ -77,7 +77,7 @@ def ios_value_warnings(value: str) -> list[str]:
 
 
 def existing_ios_keys(content: str) -> set[str]:
-    """Collect keys from ``\"key\" = \"value\";`` lines, skipping comments."""
+    """Collect keys from ``key = \"value\";`` and ``\"key\" = \"value\";``, skipping comments."""
 
     keys: set[str] = set()
     index = 0
@@ -95,12 +95,18 @@ def existing_ios_keys(content: str) -> set[str]:
             key, index = _read_quoted(content, index)
             if key is None:
                 continue
-            cursor = index
-            while cursor < length and content[cursor] in " \t":
-                cursor += 1
-            if cursor < length and content[cursor] == "=":
+            if _followed_by_equals(content, index):
                 keys.add(key)
-                index = cursor + 1
+                index = _skip_value(content, index)
+            continue
+        if _is_unquoted_key_char(content[index]):
+            start = index
+            index += 1
+            while index < length and _is_unquoted_key_char(content[index]):
+                index += 1
+            if _followed_by_equals(content, index):
+                keys.add(content[start:index])
+                index = _skip_value(content, index)
             continue
         index += 1
     return keys
@@ -267,6 +273,33 @@ def _find_child(directory: Path, filename: str) -> Path | None:
     return None
 
 
+def _is_unquoted_key_char(char: str) -> bool:
+    return char.isalnum() or char in "._-$"
+
+
+def _followed_by_equals(content: str, index: int) -> bool:
+    length = len(content)
+    while index < length and content[index] in " \t":
+        index += 1
+    return index < length and content[index] == "="
+
+
+def _skip_value(content: str, index: int) -> int:
+    length = len(content)
+    while index < length and content[index] in " \t":
+        index += 1
+    if index < length and content[index] == "=":
+        index += 1
+    while index < length and content[index] in " \t":
+        index += 1
+    if index < length and content[index] == '"':
+        _, index = _read_quoted(content, index)
+        return index
+    while index < length and content[index] not in ";\n":
+        index += 1
+    return index
+
+
 def _read_quoted(content: str, index: int) -> tuple[str | None, int]:
     if index >= len(content) or content[index] != '"':
         return None, index + 1
@@ -294,5 +327,5 @@ def _read_quoted(content: str, index: int) -> tuple[str | None, int]:
 def _render_block(entries: list[PendingString], newline: str) -> str:
     lines = ["/* i18n-sync appended */"]
     for item in entries:
-        lines.append(f'"{escape_ios_value(item.key)}" = "{item.escaped}";')
+        lines.append(f'{item.key} = "{item.escaped}";')
     return newline.join(lines) + newline

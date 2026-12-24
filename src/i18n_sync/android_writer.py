@@ -62,7 +62,7 @@ def escape_android_value(value: str) -> tuple[str, list[str]]:
 
     if _CONTROL.search(value):
         warnings.append("已移除 XML 不允许的控制字符")
-    if _IOS_PLACEHOLDER.search(normalized):
+    if _IOS_PLACEHOLDER.search(value):
         warnings.append("含 iOS 占位符 %@，Android 格式化时可能崩溃；工具不会把 %@ 改成 %s")
     return result, warnings
 
